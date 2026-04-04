@@ -1,0 +1,44 @@
+# PhysioDotAI – Python dependencies
+
+# ── Web framework ──────────────────────────────────────────────────────────
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.6
+python-multipart>=0.0.9
+
+# ── Settings ───────────────────────────────────────────────────────────────
+pydantic-settings>=2.0.0
+
+# ── LLM / Embeddings ───────────────────────────────────────────────────────
+openai>=1.40.0                 # Azure OpenAI client
+langchain>=0.2.16
+langchain-openai>=0.1.25
+langgraph>=0.2.28
+
+# ── PDF processing ─────────────────────────────────────────────────────────
+pymupdf>=1.24.10               # PyMuPDF – fast PDF text extraction
+pdfplumber>=0.11.4             # Fallback for complex layouts
+
+# ── Vector store ───────────────────────────────────────────────────────────
+faiss-cpu>=1.8.0
+
+# ── Chunking / tokenisation ────────────────────────────────────────────────
+tiktoken>=0.7.0
+
+# ── Hybrid search ──────────────────────────────────────────────────────────
+rank-bm25>=0.2.2
+
+# ── Reranking ──────────────────────────────────────────────────────────────
+sentence-transformers>=3.1.1   # BAAI/bge-reranker-large cross-encoder
+torch>=2.4.1                   # Required by sentence-transformers
+
+# ── Retry logic ────────────────────────────────────────────────────────────
+tenacity>=8.0.0
+
+# ── Data validation ────────────────────────────────────────────────────────
+pydantic==2.8.2
+pydantic-settings==2.4.0
+
+# ── Utilities ──────────────────────────────────────────────────────────────
+python-dotenv==1.0.1
+numpy==1.26.4
+tenacity==8.3.0                # Retry logic for API calls
