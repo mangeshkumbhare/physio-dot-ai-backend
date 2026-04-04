@@ -50,3 +50,15 @@ uvicorn app.main:app --reload
 Terminal 2 (frontend) 
 cd frontend 
 npm run dev
+
+
+-------------------------
+
+#Physio_dot_AI_App
+
+While I do the modification in web app frontend (Physio_dot_AI_App) I cannot check the UI through regular npm run dev because it is integrated with vercel.
+So to see the preview. Follow exact below steps
+ 
+cd C:\Financial_literacy_tool\Physio_dot_AI\Physio_dot_AI_App
+npm run build
+npm run preview

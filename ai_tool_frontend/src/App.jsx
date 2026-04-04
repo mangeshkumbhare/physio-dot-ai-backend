@@ -1,4 +1,4 @@
-﻿import { useState, useCallback } from "react";
+﻿import { useState, useCallback, useEffect } from "react";
 import { ShieldAlert } from "lucide-react";
 import { submitQuery } from "./api/client";
 import { parseAnswer } from "./utils/parseAnswer";
@@ -14,9 +14,21 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState(null);
   const [sections, setSections] = useState(null);
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("physio_recent_queries")) ?? [];
+    } catch {
+      return [];
+    }
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("physio_recent_queries", JSON.stringify(history));
+    } catch {}
+  }, [history]);
 
   const handleSubmit = useCallback(async () => {
     const q = query.trim();
