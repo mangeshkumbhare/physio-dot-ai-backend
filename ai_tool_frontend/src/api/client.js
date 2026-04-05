@@ -4,7 +4,7 @@ import axios from "axios";
 const api = axios.create({
   baseURL: "/api/v1",
   headers: { "Content-Type": "application/json" },
-  timeout: 120_000,
+  timeout: 300_000,
 });
 
 /**
