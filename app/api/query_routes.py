@@ -31,6 +31,11 @@ def _build_initial_state(question: str) -> dict:
         "citations": [],
         "evidence": [],
         "error": None,
+        # Populated by query_analysis_node
+        "keywords": [],
+        "query_analysis": {},
+        "sub_questions": {},
+        "expanded_query": "",
     }
 
 

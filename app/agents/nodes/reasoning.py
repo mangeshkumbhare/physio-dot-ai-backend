@@ -15,9 +15,11 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openai import AzureOpenAI
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import AzureChatOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.telemetry.llm_callback import LLMApiCallsCallbackHandler
 from config.settings import settings
 
 if TYPE_CHECKING:
@@ -25,10 +27,16 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_client = AzureOpenAI(
+# AzureChatOpenAI is used instead of raw openai.AzureOpenAI so that
+# LLMApiCallsCallbackHandler can hook on_chat_model_start / on_llm_end
+# automatically for token + latency telemetry.
+_llm = AzureChatOpenAI(
     azure_endpoint=settings.azure_endpoint,
     api_key=settings.api_key,
     api_version=settings.api_version,
+    azure_deployment=settings.azure_deployment,
+    temperature=0.1,
+    max_tokens=5000,
 )
 
 # Load the system prompt once at module import
@@ -91,16 +99,13 @@ def _call_llm(system_prompt: str, context: str, question: str) -> str:
             "- Do not fabricate source citations. Use 'Based on general physiotherapy domain knowledge.'"
         )
 
-    response = _client.chat.completions.create(
-        model=settings.azure_deployment,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_message},
-        ],
-        temperature=0.1,
-        max_completion_tokens=8000,
-    )
-    return (response.choices[0].message.content or "").strip()
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_message),
+    ]
+    # Callback fires on_chat_model_start → on_llm_end (or on_llm_error)
+    response = _llm.invoke(messages, config={"callbacks": [LLMApiCallsCallbackHandler()]})
+    return (response.content or "").strip()
 
 
 def reasoning_node(state: "PhysioAgentState") -> "PhysioAgentState":

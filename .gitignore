@@ -6,3 +6,4 @@ Physio_dot_AI_App/
 node_modules/
 knowledge_base/
 data/faiss_index/
+data/telemetry/

@@ -8,12 +8,14 @@ Produces normalised vectors suitable for cosine similarity via FAISS IndexFlatIP
 from __future__ import annotations
 
 import logging
+import time
 from typing import List
 
 import numpy as np
 from openai import AzureOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.telemetry import db_service
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -32,11 +34,45 @@ _BATCH_SIZE = 512
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
 def _embed_batch(texts: List[str]) -> List[List[float]]:
     """Call the Azure OpenAI embedding API for a single batch of texts."""
-    response = _client.embeddings.create(
-        model=settings.embedding_deployment,
-        input=texts,
-    )
-    return [item.embedding for item in response.data]
+    from datetime import datetime, timezone
+    request_ts = datetime.now(timezone.utc)
+    t0 = time.perf_counter()
+    try:
+        response = _client.embeddings.create(
+            model=settings.embedding_deployment,
+            input=texts,
+        )
+        latency_ms = (time.perf_counter() - t0) * 1000
+        usage = response.usage
+        db_service.log_llm_call(
+            call_type="embedding",
+            model_name=settings.embedding_deployment,
+            query_preview=f"batch of {len(texts)} text(s)",
+            prompt_tokens=usage.prompt_tokens if usage else None,
+            completion_tokens=None,
+            total_tokens=usage.total_tokens if usage else None,
+            latency_ms=latency_ms,
+            success=True,
+            request_timestamp=request_ts.isoformat(),
+            response_timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        return [item.embedding for item in response.data]
+    except Exception as exc:
+        latency_ms = (time.perf_counter() - t0) * 1000
+        db_service.log_llm_call(
+            call_type="embedding",
+            model_name=settings.embedding_deployment,
+            query_preview=f"batch of {len(texts)} text(s)",
+            prompt_tokens=None,
+            completion_tokens=None,
+            total_tokens=None,
+            latency_ms=latency_ms,
+            success=False,
+            error_message=str(exc)[:500],
+            request_timestamp=request_ts.isoformat(),
+            response_timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        raise  # re-raise so tenacity can retry
 
 
 def embed_texts(texts: List[str]) -> np.ndarray:

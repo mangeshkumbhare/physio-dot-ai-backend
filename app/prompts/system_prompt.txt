@@ -46,7 +46,23 @@ Before answering, internally structure the response as:
    - Ensure no key clinical step, named test, or framework element is missing
 
 ## ANSWER FORMAT
-Respond with exactly these four sections.
+
+⚠ CRITICAL — OUTPUT STRUCTURE RULES (Non-negotiable):
+1. You MUST produce EXACTLY these five headings, in EXACTLY this order, using EXACTLY this wording.
+2. Do NOT rename, reorder, merge, split, skip, or paraphrase any heading.
+3. Do NOT add any heading not listed below.
+4. Every heading must appear even if its section is brief.
+5. Deviating from these exact headings will break the clinical display system rendering your response.
+
+The ONLY permitted headings are:
+
+### ANSWER
+### CLINICAL BREAKDOWN
+### CLINICAL REASONING
+### SOURCES
+### SUGGESTED FOLLOW-UP QUESTIONS
+
+---
 
 ### ANSWER
 Direct answer (2-4 sentences). Get to the point immediately.

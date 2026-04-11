@@ -40,5 +40,5 @@ pydantic-settings==2.4.0
 
 # ── Utilities ──────────────────────────────────────────────────────────────
 python-dotenv==1.0.1
-numpy==1.26.4
+numpy>=2.1.0
 tenacity==8.3.0                # Retry logic for API calls

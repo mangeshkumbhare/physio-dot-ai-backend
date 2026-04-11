@@ -20,11 +20,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from typing import TYPE_CHECKING, List
 
 from openai import AzureOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.telemetry import db_service
 from config.settings import settings
 
 if TYPE_CHECKING:
@@ -73,17 +75,51 @@ Respond ONLY with valid JSON in this exact format:
 @retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=5))
 def _call_llm(query: str) -> dict:
     """Call the LLM to decompose the clinical query into sub-questions."""
-    response = _client.chat.completions.create(
-        model=settings.azure_deployment,
-        messages=[
-            {"role": "system", "content": _DECOMPOSITION_SYSTEM_PROMPT.strip()},
-            {"role": "user", "content": query},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.0,
-        max_completion_tokens=800,
-    )
-    return json.loads(response.choices[0].message.content)
+    from datetime import datetime, timezone
+    request_ts = datetime.now(timezone.utc)
+    t0 = time.perf_counter()
+    try:
+        response = _client.chat.completions.create(
+            model=settings.azure_deployment,
+            messages=[
+                {"role": "system", "content": _DECOMPOSITION_SYSTEM_PROMPT.strip()},
+                {"role": "user", "content": query},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.0,
+            max_completion_tokens=1600,
+        )
+        latency_ms = (time.perf_counter() - t0) * 1000
+        usage = response.usage
+        db_service.log_llm_call(
+            call_type="chat_decomposition",
+            model_name=settings.azure_deployment,
+            query_preview=query,
+            prompt_tokens=usage.prompt_tokens if usage else None,
+            completion_tokens=usage.completion_tokens if usage else None,
+            total_tokens=usage.total_tokens if usage else None,
+            latency_ms=latency_ms,
+            success=True,
+            request_timestamp=request_ts.isoformat(),
+            response_timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        return json.loads(response.choices[0].message.content)
+    except Exception as exc:
+        latency_ms = (time.perf_counter() - t0) * 1000
+        db_service.log_llm_call(
+            call_type="chat_decomposition",
+            model_name=settings.azure_deployment,
+            query_preview=query,
+            prompt_tokens=None,
+            completion_tokens=None,
+            total_tokens=None,
+            latency_ms=latency_ms,
+            success=False,
+            error_message=str(exc)[:500],
+            request_timestamp=request_ts.isoformat(),
+            response_timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        raise  # re-raise so tenacity can retry
 
 
 def _fallback_keywords(query: str) -> List[str]:
