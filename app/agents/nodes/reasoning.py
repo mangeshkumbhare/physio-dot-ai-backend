@@ -7,13 +7,15 @@ Reasoning node for the PhysioDotAI LangGraph agent.
 Single LLM call: takes top reranked chunks + user question, produces
 a concise answer with explanation and source references.
 Uses Chain-of-Thought reasoning for better clinical accuracy.
+
+Supports both batch (invoke) and streaming (stream) modes.
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Generator
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import AzureChatOpenAI
@@ -37,6 +39,17 @@ _llm = AzureChatOpenAI(
     azure_deployment=settings.azure_deployment,
     temperature=0.1,
     max_tokens=5000,
+)
+
+# Streaming variant — same config but with streaming=True
+_llm_streaming = AzureChatOpenAI(
+    azure_endpoint=settings.azure_endpoint,
+    api_key=settings.api_key,
+    api_version=settings.api_version,
+    azure_deployment=settings.azure_deployment,
+    temperature=0.1,
+    max_tokens=5000,
+    streaming=True,
 )
 
 # Load the system prompt once at module import
@@ -132,3 +145,67 @@ def reasoning_node(state: "PhysioAgentState") -> "PhysioAgentState":
         )
 
     return {**state, "answer": answer}
+
+
+def build_reasoning_messages(context: str, question: str) -> list:
+    """Build the messages list for the reasoning LLM call (reusable for streaming)."""
+    if context:
+        user_message = (
+            f"RETRIEVED CONTEXT:\n\n{context}\n\n"
+            f"QUESTION: {question}\n\n"
+            "Follow these steps internally before generating your response:\n"
+            "1. CLASSIFY the question type: Definition / Assessment / Differentiation / Management / Scenario.\n"
+            "2. LIST all required components for a COMPLETE answer (see Rule 9 in system prompt).\n"
+            "3. MAP the retrieved context to each required component.\n"
+            "4. FILL GAPS: If any required component is missing from context, use domain knowledge.\n"
+            "5. COMPLETENESS CHECK: Ensure you have not omitted any named special tests, movements, or clinical framework elements.\n"
+            "6. GENERATE your response in the ANSWER / CLINICAL BREAKDOWN / CLINICAL REASONING / SOURCES format.\n\n"
+            "IMPORTANT:\n"
+            "- Do NOT give partial answers. Cover the full clinical picture.\n"
+            "- Include named special tests where applicable.\n"
+            "- Include movement assessment (active/passive/resisted) where applicable.\n"
+            "- Include differentials where applicable.\n"
+            "- If context is insufficient, supplement with domain knowledge and note the limitation."
+        )
+    else:
+        user_message = (
+            f"QUESTION: {question}\n\n"
+            "No documents were retrieved from the knowledge base.\n"
+            "Follow these steps internally before generating your response:\n"
+            "1. CLASSIFY the question type: Definition / Assessment / Differentiation / Management / Scenario.\n"
+            "2. LIST all required components for a COMPLETE answer (see Rule 9 in system prompt).\n"
+            "3. RECALL relevant physiotherapy knowledge for each required component.\n"
+            "4. COMPLETENESS CHECK: Ensure you have not omitted any named special tests, movements, or clinical framework elements.\n"
+            "5. GENERATE your response in the ANSWER / CLINICAL BREAKDOWN / CLINICAL REASONING / SOURCES format.\n\n"
+            "IMPORTANT:\n"
+            "- Do NOT give partial answers. Cover the full clinical picture.\n"
+            "- Include named special tests where applicable.\n"
+            "- Include movement assessment (active/passive/resisted) where applicable.\n"
+            "- Include differentials where applicable.\n"
+            "- Do not fabricate source citations. Use 'Based on general physiotherapy domain knowledge.'"
+        )
+    return [
+        SystemMessage(content=_SYSTEM_PROMPT),
+        HumanMessage(content=user_message),
+    ]
+
+
+def stream_reasoning(context: str, question: str) -> Generator[str, None, None]:
+    """
+    Stream the reasoning LLM response token-by-token.
+
+    Yields string chunks as they arrive from the LLM.
+    Used by the SSE streaming endpoint.
+    """
+    messages = build_reasoning_messages(context, question)
+    try:
+        for chunk in _llm_streaming.stream(
+            messages,
+            config={"callbacks": [LLMApiCallsCallbackHandler()]},
+        ):
+            token = chunk.content or ""
+            if token:
+                yield token
+    except Exception as exc:
+        logger.error("LLM streaming failed: %s", exc)
+        yield "An error occurred while generating the answer. Please try again."

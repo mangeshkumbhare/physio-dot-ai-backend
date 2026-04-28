@@ -59,7 +59,20 @@ class Settings(BaseSettings):
     processed_chunks_dir: Path = PROJECT_ROOT / "data" / "processed_chunks"
 
     # ── API ─────────────────────────────────────────────────────────────────
-    cors_origins: List[str] = ["*"]
+    cors_origins: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # ── API Key Authentication ──────────────────────────────────────────────
+    # Set via env: PHYSIO_API_KEY. Empty = disabled (dev mode only).
+    physio_api_key: str = ""
+
+    # ── Semantic Cache ──────────────────────────────────────────────────────
+    cache_enabled: bool = True
+    cache_similarity_threshold: float = 0.95
+    cache_max_entries: int = 500
+    cache_ttl_hours: int = 24
+
+    # ── Faithfulness Scoring ────────────────────────────────────────────────
+    faithfulness_enabled: bool = True
 
     def ensure_dirs(self) -> None:
         """Create all required data directories if they do not exist."""

@@ -7,7 +7,7 @@ Pydantic response models for the PhysioDotAI API and CLI.
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -39,5 +39,11 @@ class PhysioResponse(BaseModel):
     evidence: List[EvidenceChunk] = Field(default_factory=list, description="Evidence passages.")
     is_safe: bool = Field(True, description="Whether the query passed the safety filter.")
     safety_message: Optional[str] = Field(None, description="Safety rejection reason.")
-    confidence_score: float = Field(0.0, ge=0.0, le=1.0, description="Heuristic confidence score based on retrieval quality.")
+    confidence_score: float = Field(0.0, ge=0.0, le=1.0, description="Retrieval quality confidence score.")
+    faithfulness_score: float = Field(0.0, ge=0.0, le=1.0, description="Faithfulness score — how well the answer is grounded in evidence.")
+    grounding_details: Optional[Dict[str, Any]] = Field(None, description="Detailed grounding verification results.")
     follow_up_questions: List[str] = Field(default_factory=list, description="Suggested follow-up questions.")
+    dual_explanations: Optional[Dict[str, Any]] = Field(None, description="Technical and simplified explanations per section.")
+    contradictions: List[str] = Field(default_factory=list, description="Detected contradictions between sources.")
+    image_suggestions: Optional[Dict[str, Any]] = Field(None, description="Suggested visual aids (anatomy diagrams, exercises, clinical references).")
+    cached: bool = Field(False, description="Whether this response was served from the semantic cache.")

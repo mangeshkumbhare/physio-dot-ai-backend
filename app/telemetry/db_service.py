@@ -127,6 +127,79 @@ def log_llm_call(
         logger.warning("Telemetry write failed (non-fatal): %s", exc)
 
 
+def log_feedback(
+    *,
+    question: str,
+    answer_preview: str,
+    rating: str,
+    feedback_text: Optional[str] = None,
+    is_clinically_incorrect: bool = False,
+    incorrect_details: Optional[str] = None,
+    faithfulness_score: Optional[float] = None,
+    confidence_score: Optional[float] = None,
+) -> None:
+    """
+    Insert one user feedback record into user_feedback.
+
+    Never raises — failures are swallowed and logged.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+
+    if rating not in ("positive", "negative"):
+        logger.warning("Invalid feedback rating '%s', defaulting to 'negative'.", rating)
+        rating = "negative"
+
+    try:
+        with _write_lock:
+            conn = _open()
+            conn.execute(
+                """
+                INSERT INTO user_feedback
+                    (question, answer_preview, rating, feedback_text,
+                     is_clinically_incorrect, incorrect_details,
+                     faithfulness_score, confidence_score, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (question or "")[:2000],
+                    (answer_preview or "")[:500],
+                    rating,
+                    (feedback_text or "")[:2000] or None,
+                    int(is_clinically_incorrect),
+                    (incorrect_details or "")[:2000] or None,
+                    faithfulness_score,
+                    confidence_score,
+                    now,
+                ),
+            )
+            conn.commit()
+            conn.close()
+        logger.info("Feedback logged: rating=%s, question=%.80s", rating, question)
+    except Exception as exc:
+        logger.warning("Feedback write failed (non-fatal): %s", exc)
+
+
+def get_feedback_stats() -> dict:
+    """Return aggregate feedback statistics."""
+    try:
+        conn = _open()
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(*) as total,
+                SUM(CASE WHEN rating = 'positive' THEN 1 ELSE 0 END) as positive,
+                SUM(CASE WHEN rating = 'negative' THEN 1 ELSE 0 END) as negative,
+                SUM(CASE WHEN is_clinically_incorrect = 1 THEN 1 ELSE 0 END) as flagged_incorrect
+            FROM user_feedback
+            """
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else {"total": 0, "positive": 0, "negative": 0, "flagged_incorrect": 0}
+    except Exception as exc:
+        logger.warning("Feedback stats query failed: %s", exc)
+        return {"total": 0, "positive": 0, "negative": 0, "flagged_incorrect": 0}
+
+
 def get_db_path() -> Path:
     """Return the absolute path to the SQLite telemetry database."""
     return _DB_PATH

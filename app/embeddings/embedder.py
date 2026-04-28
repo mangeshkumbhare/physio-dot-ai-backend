@@ -3,12 +3,16 @@ app/embeddings/embedder.py
 
 Azure OpenAI embedding wrapper with batching and retry logic.
 Produces normalised vectors suitable for cosine similarity via FAISS IndexFlatIP.
+
+Supports both synchronous and async (parallel) embedding for multi-query retrieval.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import List
 
 import numpy as np
@@ -29,6 +33,9 @@ _client = AzureOpenAI(
 
 # Maximum texts per API call (Azure OAI limit is 2048 for batch embedding)
 _BATCH_SIZE = 512
+
+# Thread pool for parallel embedding calls
+_executor = ThreadPoolExecutor(max_workers=6)
 
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
@@ -109,3 +116,30 @@ def embed_query(query: str) -> np.ndarray:
     Returns a 2-D ndarray of shape (1, embedding_dim) for FAISS compatibility.
     """
     return embed_texts([query])
+
+
+def embed_queries_parallel(queries: List[str]) -> List[np.ndarray]:
+    """
+    Embed multiple queries in parallel using a thread pool.
+
+    Each query is embedded independently and concurrently, reducing total
+    latency from N * RTT to ~1 * RTT for N queries.
+
+    Returns a list of 2-D ndarrays, each of shape (1, embedding_dim).
+    """
+    if not queries:
+        return []
+
+    if len(queries) == 1:
+        return [embed_query(queries[0])]
+
+    futures = [_executor.submit(embed_query, q) for q in queries]
+    results = []
+    for future in futures:
+        try:
+            results.append(future.result(timeout=30))
+        except Exception as exc:
+            logger.error("Parallel embedding failed for a query: %s", exc)
+            results.append(None)
+
+    return results

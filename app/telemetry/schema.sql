@@ -4,7 +4,7 @@
 
 CREATE TABLE IF NOT EXISTS llm_api_calls (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    call_type           TEXT    NOT NULL,               -- 'chat' | 'embedding'
+    call_type           TEXT    NOT NULL,               -- 'chat' | 'embedding' | 'grounding_check'
     model_name          TEXT    NOT NULL,
     provider            TEXT    NOT NULL DEFAULT 'azure_openai',
     query_preview       TEXT,                           -- first 200 chars of query
@@ -26,3 +26,28 @@ CREATE INDEX IF NOT EXISTS idx_llm_calls_call_type
 
 CREATE INDEX IF NOT EXISTS idx_llm_calls_success
     ON llm_api_calls (success);
+
+-- ── User Feedback ────────────────────────────────────────────────────────────
+-- Stores clinician feedback on AI responses for quality improvement.
+
+CREATE TABLE IF NOT EXISTS user_feedback (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    question            TEXT    NOT NULL,
+    answer_preview      TEXT,                           -- first 500 chars
+    rating              TEXT    NOT NULL,               -- 'positive' | 'negative'
+    feedback_text       TEXT,                           -- optional free-text comment
+    is_clinically_incorrect INTEGER NOT NULL DEFAULT 0, -- 1 = flagged as wrong
+    incorrect_details   TEXT,                           -- what was wrong
+    faithfulness_score  REAL,                           -- score at time of response
+    confidence_score    REAL,                           -- score at time of response
+    created_at          TEXT    NOT NULL                -- ISO-8601 UTC timestamp
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_rating
+    ON user_feedback (rating);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_created
+    ON user_feedback (created_at);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_incorrect
+    ON user_feedback (is_clinically_incorrect);
