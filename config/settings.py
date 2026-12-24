@@ -35,12 +35,12 @@ class Settings(BaseSettings):
     embedding_deployment: str = "text-embedding-3-small"  # env: EMBEDDING_DEPLOYMENT
 
     # ── Reranker ────────────────────────────────────────────────────────────
-    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_model: str = "BAAI/bge-reranker-base"
 
     # ── Priority source (Feedback Learning Node) ───────────────────────────
     # The "Fine tuned by Dr. Sharvari Kumbhare" PDF has highest retrieval
     # priority and overrides all other sources when present.
-    priority_source_boost: float = 2.0
+    priority_source_boost: float = 0.15
     priority_source_identifiers: List[str] = [
         "dr. sharvari kumbhare",
         "fine tuned by dr. sharvari",
@@ -48,8 +48,9 @@ class Settings(BaseSettings):
     ]
 
     # ── Retrieval parameters ────────────────────────────────────────────────
-    retrieval_top_k: int = 10   # initial hybrid retrieval pool
+    retrieval_top_k: int = 30   # initial hybrid retrieval pool
     rerank_top_k: int = 5       # chunks sent to LLM after reranking
+    min_rerank_score: float = -2.0
 
     # ── Data paths (resolved to absolute) ──────────────────────────────────
     faiss_index_path: Path = PROJECT_ROOT / "data" / "faiss_index" / "index.faiss"
@@ -59,7 +60,13 @@ class Settings(BaseSettings):
     processed_chunks_dir: Path = PROJECT_ROOT / "data" / "processed_chunks"
 
     # ── API ─────────────────────────────────────────────────────────────────
-    cors_origins: List[str] = ["*"]
+    cors_origins: List[str] = [
+        "http://localhost:5173",
+        "http://localhost:3000",
+        "https://physiodotai.com",
+        "https://www.physiodotai.com",
+        "https://app.physiodotai.com",
+    ]
 
     def ensure_dirs(self) -> None:
         """Create all required data directories if they do not exist."""

@@ -79,6 +79,22 @@ def _extract_follow_ups(answer: str) -> Tuple[str, List[str]]:
     return before, questions[:5]
 
 
+def _extract_used_source_indices(answer: str, chunk_count: int) -> List[int]:
+    """Extract valid 1-based [Source N] markers from the generated answer."""
+    indices = []
+    sources_heading = re.search(
+        r"^#{2,3}\s+SOURCES\s*$",
+        answer,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    substantive_answer = answer[: sources_heading.start()] if sources_heading else answer
+    for match in re.findall(r"\[Source\s+(\d+)\]", substantive_answer, re.IGNORECASE):
+        index = int(match)
+        if 1 <= index <= chunk_count and index not in indices:
+            indices.append(index)
+    return indices
+
+
 def citation_node(state: "PhysioAgentState") -> "PhysioAgentState":
     """
     Build Citations and EvidenceChunk lists from reranked chunks.
@@ -87,8 +103,13 @@ def citation_node(state: "PhysioAgentState") -> "PhysioAgentState":
     same reference when multiple chunks come from the same page.
     Also computes confidence score and extracts follow-up questions.
     """
-    chunks: list[dict] = state.get("reranked_chunks", [])
+    reranked_chunks: list[dict] = state.get("reranked_chunks", [])
     raw_answer: str = state.get("answer", "")
+    used_indices = _extract_used_source_indices(raw_answer, len(reranked_chunks))
+    chunks = [
+        reranked_chunks[index - 1]
+        for index in used_indices
+    ]
 
     citations: List[dict] = []
     evidence: List[dict] = []
@@ -116,8 +137,9 @@ def citation_node(state: "PhysioAgentState") -> "PhysioAgentState":
             citations.append(citation)
             seen_keys.add(dedup_key)
 
-    # Confidence heuristic
-    confidence_score = _compute_confidence(chunks)
+    # Confidence is evidence-based only; an answer with no validated source
+    # markers receives the lowest confidence.
+    confidence_score = _compute_confidence(chunks) if chunks else 0.0
 
     # Extract follow-up questions from the LLM answer
     cleaned_answer, follow_up_questions = _extract_follow_ups(raw_answer)

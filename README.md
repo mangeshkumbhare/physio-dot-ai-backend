@@ -2,7 +2,7 @@
 
 **Clinical Knowledge Retrieval AI Assistant for Practicing Physiotherapists**
 
-PhysioDotAI is a LangGraph RAG-based AI system designed for practicing physiotherapists. It accepts clinical prompts, decomposes them into structured sub-questions, retrieves source-backed content from BPTh/MPTh-level medical textbooks, and generates structured clinical responses with dual explanation layers.
+PhysioDotAI is a LangGraph RAG-based AI system designed for practicing physiotherapists. It retrieves source-backed content from physiotherapy textbooks, applies relevance thresholds, and generates structured clinical responses or explicitly withholds answers when evidence is insufficient.
 
 > **This system thinks like a physiotherapist, answers like a medical textbook, explains like a mentor, and learns from expert corrections (Dr. Sharvari Kumbhare).**
 
@@ -13,25 +13,19 @@ PhysioDotAI is a LangGraph RAG-based AI system designed for practicing physiothe
 ```
 User Query (CLI or API)
     |
-LangGraph Agent (9-node pipeline)
+LangGraph Agent (5-node grounded pipeline)
     |
 Safety Node            -- Blocks medication/surgery/patient-specific queries
     |
-Query Decomposition    -- Breaks prompt into 5 clinical dimensions (GPT-4)
-    |                      (diagnosis, muscle, rehab, risk, exercise)
-Hybrid Retrieval       -- FAISS semantic + BM25 keyword -> RRF fusion (top 20)
+Hybrid Retrieval       -- FAISS semantic + normalized BM25 keyword -> RRF fusion (top 30)
     |
-Reranking Node         -- BGE cross-encoder + Dr. Sharvari priority boost
+Reranking Node         -- BGE cross-encoder + relevance threshold
     |
-Reasoning Node         -- GPT-4 generates 8-section structured answer
+Reasoning Node         -- GPT generates a source-marker-grounded 4-section answer
     |
-Dual Explanation Node  -- Technical + Simplified per section + confidence
+Citation Node          -- Filters to used sources and formats references
     |
-Image Suggestion Node  -- Suggests anatomy diagrams + exercise illustrations
-    |
-Citation Node          -- Formats book/chapter/section/page references
-    |
-Structured Response (8 sections + dual explanations + visual aids)
+Structured Response (answer, breakdown, reasoning, sources, evidence)
 ```
 
 ---

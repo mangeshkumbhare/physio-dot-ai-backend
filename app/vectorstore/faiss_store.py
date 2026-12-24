@@ -152,6 +152,7 @@ class FaissStore:
                     "text": doc.get("text", ""),
                     "score": float(score),
                     "metadata": doc.get("metadata", {}),
+                    "chunk_id": int(idx),
                 }
             )
 
@@ -171,7 +172,14 @@ class FaissStore:
 
     def get_all_docs(self) -> List[dict]:
         """Return all stored documents as {text, metadata} dicts."""
-        return [{"text": v["text"], "metadata": v["metadata"]} for v in self._docstore.values()]
+        return [
+            {
+                "text": v["text"],
+                "metadata": v["metadata"],
+                "chunk_id": int(chunk_id),
+            }
+            for chunk_id, v in self._docstore.items()
+        ]
 
 
 # ── Singleton instance ───────────────────────────────────────────────────────
@@ -186,3 +194,9 @@ def get_store() -> FaissStore:
         _store = FaissStore()
         _store.load()
     return _store
+
+
+def invalidate_store_cache() -> None:
+    """Drop the loaded FAISS singleton after knowledge-base re-indexing."""
+    global _store
+    _store = None

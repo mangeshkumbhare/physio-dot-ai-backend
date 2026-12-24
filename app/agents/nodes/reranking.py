@@ -46,6 +46,8 @@ def _is_priority_source(chunk: dict) -> bool:
 def _apply_priority_boost(chunks: list[dict]) -> list[dict]:
     """Boost rerank scores of priority source chunks and re-sort."""
     for chunk in chunks:
+        if "base_rerank_score" not in chunk:
+            chunk["base_rerank_score"] = chunk.get("rerank_score", 0.0)
         if _is_priority_source(chunk):
             chunk["rerank_score"] = chunk.get("rerank_score", 0.0) + _PRIORITY_BOOST
             chunk["is_priority_source"] = True
@@ -72,24 +74,45 @@ def reranking_node(state: "PhysioAgentState") -> "PhysioAgentState":
 
     if not retrieved:
         logger.warning("No chunks to rerank — skipping reranking.")
-        return {**state, "reranked_chunks": []}
+        return {
+            **state,
+            "reranked_chunks": [],
+            "retrieval_status": "insufficient",
+            "retrieval_score": 0.0,
+        }
 
-    # Standard cross-encoder reranking (returns more than final top_k for priority boosting)
-    rerank_pool_size = min(len(retrieved), settings.rerank_top_k * 2)
+    # Rerank the complete retrieval pool so the precision stage sees all candidates.
+    rerank_pool_size = len(retrieved)
     reranked = rerank(query, retrieved, top_k=rerank_pool_size)
 
     # Apply Dr. Sharvari Kumbhare priority boost
     reranked = _apply_priority_boost(reranked)
 
+    # A priority source may improve ordering, but it must still clear the
+    # relevance threshold against the user's query.
+    relevant = [
+        chunk
+        for chunk in reranked
+        if chunk.get("base_rerank_score", chunk.get("rerank_score", 0.0))
+        >= settings.min_rerank_score
+    ]
+
     # Final top-k selection after boosting
-    top_chunks = reranked[: settings.rerank_top_k]
+    top_chunks = relevant[: settings.rerank_top_k]
+    top_score = top_chunks[0].get("rerank_score", 0.0) if top_chunks else 0.0
+    retrieval_status = "sufficient" if top_chunks else "insufficient"
 
     logger.info(
         "Reranking: %d → %d chunks (pool=%d). Top rerank score: %.4f",
         len(retrieved),
         len(top_chunks),
         rerank_pool_size,
-        top_chunks[0].get("rerank_score", 0.0) if top_chunks else 0.0,
+        top_score,
     )
 
-    return {**state, "reranked_chunks": top_chunks}
+    return {
+        **state,
+        "reranked_chunks": top_chunks,
+        "retrieval_status": retrieval_status,
+        "retrieval_score": top_score,
+    }

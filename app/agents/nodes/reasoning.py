@@ -12,6 +12,7 @@ Uses Chain-of-Thought reasoning for better clinical accuracy.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,11 +26,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_client = AzureOpenAI(
-    azure_endpoint=settings.azure_endpoint,
-    api_key=settings.api_key,
-    api_version=settings.api_version,
-)
+# Lazy Azure OpenAI client.
+_client: AzureOpenAI | None = None
+
+
+def _get_client() -> AzureOpenAI:
+    global _client
+    if _client is None:
+        if not settings.azure_endpoint or not settings.api_key:
+            raise RuntimeError("Azure OpenAI chat credentials are not configured.")
+        _client = AzureOpenAI(
+            azure_endpoint=settings.azure_endpoint,
+            api_key=settings.api_key,
+            api_version=settings.api_version,
+        )
+    return _client
 
 # Load the system prompt once at module import
 _SYSTEM_PROMPT_PATH = Path(__file__).resolve().parents[3] / "app" / "prompts" / "system_prompt.txt"
@@ -53,45 +64,36 @@ def _build_context_block(chunks: list[dict]) -> str:
 
 
 @retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=5))
-def _call_llm(system_prompt: str, context: str, question: str) -> str:
+def _call_llm(
+    system_prompt: str,
+    context: str,
+    question: str,
+    *,
+    repair: bool = False,
+) -> str:
     """Call the Azure OpenAI chat completion API with structured clinical reasoning."""
-    if context:
-        user_message = (
-            f"RETRIEVED CONTEXT:\n\n{context}\n\n"
-            f"QUESTION: {question}\n\n"
-            "Follow these steps internally before generating your response:\n"
-            "1. CLASSIFY the question type: Definition / Assessment / Differentiation / Management / Scenario.\n"
-            "2. LIST all required components for a COMPLETE answer (see Rule 9 in system prompt).\n"
-            "3. MAP the retrieved context to each required component.\n"
-            "4. FILL GAPS: If any required component is missing from context, use domain knowledge.\n"
-            "5. COMPLETENESS CHECK: Ensure you have not omitted any named special tests, movements, or clinical framework elements.\n"
-            "6. GENERATE your response in the ANSWER / CLINICAL BREAKDOWN / CLINICAL REASONING / SOURCES format.\n\n"
-            "IMPORTANT:\n"
-            "- Do NOT give partial answers. Cover the full clinical picture.\n"
-            "- Include named special tests where applicable.\n"
-            "- Include movement assessment (active/passive/resisted) where applicable.\n"
-            "- Include differentials where applicable.\n"
-            "- If context is insufficient, supplement with domain knowledge and note the limitation."
-        )
-    else:
-        user_message = (
-            f"QUESTION: {question}\n\n"
-            "No documents were retrieved from the knowledge base.\n"
-            "Follow these steps internally before generating your response:\n"
-            "1. CLASSIFY the question type: Definition / Assessment / Differentiation / Management / Scenario.\n"
-            "2. LIST all required components for a COMPLETE answer (see Rule 9 in system prompt).\n"
-            "3. RECALL relevant physiotherapy knowledge for each required component.\n"
-            "4. COMPLETENESS CHECK: Ensure you have not omitted any named special tests, movements, or clinical framework elements.\n"
-            "5. GENERATE your response in the ANSWER / CLINICAL BREAKDOWN / CLINICAL REASONING / SOURCES format.\n\n"
-            "IMPORTANT:\n"
-            "- Do NOT give partial answers. Cover the full clinical picture.\n"
-            "- Include named special tests where applicable.\n"
-            "- Include movement assessment (active/passive/resisted) where applicable.\n"
-            "- Include differentials where applicable.\n"
-            "- Do not fabricate source citations. Use 'Based on general physiotherapy domain knowledge.'"
+    user_message = (
+        f"RETRIEVED CONTEXT:\n\n{context}\n\n"
+        f"QUESTION: {question}\n\n"
+        "Answer only from the retrieved context. Do not supplement with external "
+        "domain knowledge or fill gaps with assumptions.\n"
+        "1. Classify the question type.\n"
+        "2. Map each answer component to retrieved evidence.\n"
+        "3. Mark every substantive supported statement with [Source N], using the "
+        "number in the RETRIEVED CONTEXT headers.\n"
+        "4. If the retrieved context cannot support a complete answer, say so explicitly "
+        "and do not invent assessment steps, diagnoses, exercises, or precautions.\n"
+        "5. Generate exactly: ### ANSWER, ### CLINICAL BREAKDOWN, "
+        "### CLINICAL REASONING, and ### SOURCES.\n"
+        "The SOURCES section must list only sources marked [Source N] in the answer.\n"
+    )
+    if repair:
+        user_message += (
+            "\nFORMAT REPAIR REQUIRED: Return only the four required Markdown sections "
+            "and include at least one valid [Source N] marker."
         )
 
-    response = _client.chat.completions.create(
+    response = _get_client().chat.completions.create(
         model=settings.azure_deployment,
         messages=[
             {"role": "system", "content": system_prompt},
@@ -104,26 +106,103 @@ def _call_llm(system_prompt: str, context: str, question: str) -> str:
 
 
 def reasoning_node(state: "PhysioAgentState") -> "PhysioAgentState":
-    """
-    Generate a clinical answer. Uses retrieved chunks when available,
-    falls back to LLM domain knowledge when retrieval is empty or insufficient.
-    """
+    """Generate a context-grounded answer or an explicit insufficient-evidence response."""
     query: str = state.get("query", "")
     chunks: list[dict] = state.get("reranked_chunks", [])
 
-    context = _build_context_block(chunks) if chunks else ""
+    if not chunks or state.get("retrieval_status") == "insufficient":
+        logger.info("Insufficient relevant evidence — skipping LLM generation.")
+        return {
+            **state,
+            "answer": (
+                "### ANSWER\n"
+                "The knowledge base did not provide sufficient relevant evidence to answer this question safely.\n\n"
+                "### CLINICAL BREAKDOWN\n"
+                "A grounded clinical breakdown is not available because the retrieved sources were empty or below the relevance threshold.\n\n"
+                "### CLINICAL REASONING\n"
+                "Do not infer a diagnosis or treatment plan from insufficient evidence. "
+                "Refine the question or add the relevant textbook or guideline to the knowledge base.\n\n"
+                "### SOURCES\n"
+                "No sufficiently relevant source evidence was retrieved."
+            ),
+        }
 
-    if not chunks:
-        logger.info("No reranked chunks — LLM will use domain knowledge fallback.")
+    context = _build_context_block(chunks)
+    required_sections = (
+        "ANSWER",
+        "CLINICAL BREAKDOWN",
+        "CLINICAL REASONING",
+        "SOURCES",
+    )
 
     try:
         answer = _call_llm(_SYSTEM_PROMPT, context, query)
+        headings = {
+            match.group(1).strip().upper()
+            for match in re.finditer(r"^#{2,3}\s+(.+)$", answer, re.MULTILINE)
+        }
+        sources_heading = re.search(
+            r"^#{2,3}\s+SOURCES\s*$",
+            answer,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        substantive_answer = answer[: sources_heading.start()] if sources_heading else answer
+        source_markers = set(
+            re.findall(r"\[Source\s+(\d+)\]", substantive_answer, re.IGNORECASE)
+        )
+
+        if (
+            any(section not in headings for section in required_sections)
+            or not source_markers
+        ):
+            logger.warning("First answer failed grounding/format validation; requesting repair.")
+            answer = _call_llm(_SYSTEM_PROMPT, context, query, repair=True)
+
+        headings = {
+            match.group(1).strip().upper()
+            for match in re.finditer(r"^#{2,3}\s+(.+)$", answer, re.MULTILINE)
+        }
+        sources_heading = re.search(
+            r"^#{2,3}\s+SOURCES\s*$",
+            answer,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        substantive_answer = answer[: sources_heading.start()] if sources_heading else answer
+        source_markers = set(
+            re.findall(r"\[Source\s+(\d+)\]", substantive_answer, re.IGNORECASE)
+        )
+        valid_markers = {
+            str(index)
+            for index in range(1, len(chunks) + 1)
+        }
+        if (
+            any(section not in headings for section in required_sections)
+            or not source_markers
+            or not source_markers.issubset(valid_markers)
+        ):
+            logger.error("LLM answer remained invalid after format/grounding repair.")
+            answer = (
+                "### ANSWER\n"
+                "The retrieved sources could not support a complete verified answer.\n\n"
+                "### CLINICAL BREAKDOWN\n"
+                "No grounded clinical breakdown is available for this question.\n\n"
+                "### CLINICAL REASONING\n"
+                "The response was withheld because the source-grounding format could not be validated.\n\n"
+                "### SOURCES\n"
+                "No validated source evidence was generated."
+            )
         logger.info("Reasoning node produced %d chars.", len(answer))
     except Exception as exc:
         logger.error("LLM reasoning call failed: %s", exc)
         answer = (
-            "An error occurred while generating the answer. "
-            "Please try again or consult a physiotherapy textbook."
+            "### ANSWER\n"
+            "The answer could not be generated because the clinical reasoning service is temporarily unavailable.\n\n"
+            "### CLINICAL BREAKDOWN\n"
+            "No clinical breakdown is available for this query.\n\n"
+            "### CLINICAL REASONING\n"
+            "The response was withheld to avoid generating unsupported clinical information.\n\n"
+            "### SOURCES\n"
+            "No validated source evidence was generated."
         )
 
     return {**state, "answer": answer}

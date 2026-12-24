@@ -42,7 +42,8 @@ from app.embeddings.embedder import embed_texts
 from app.ingestion.chunking_engine import chunk_pages
 from app.ingestion.metadata_extractor import build_metadata_record, enrich_chunks
 from app.ingestion.pdf_loader import load_pdf
-from app.vectorstore.faiss_store import FaissStore
+from app.rag.hybrid_search import invalidate_bm25_cache
+from app.vectorstore.faiss_store import FaissStore, invalidate_store_cache
 from config.settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s – %(message)s")
@@ -196,6 +197,8 @@ def _full_rebuild(
         sys.exit(1)
 
     store.save()
+    invalidate_store_cache()
+    invalidate_bm25_cache()
     _save_manifest(manifest)
     logger.info("Rebuild complete. %d total chunks from %d PDFs.", total_chunks, len(manifest))
 
@@ -266,6 +269,8 @@ def _smart_sync(default_title: str, default_author: str) -> None:
 
     if total_new_chunks > 0:
         store.save()
+        invalidate_store_cache()
+        invalidate_bm25_cache()
 
     _save_manifest(manifest)
     logger.info(

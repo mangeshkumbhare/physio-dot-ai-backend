@@ -83,12 +83,17 @@ def build_metadata_record(chunk: dict) -> dict:
     Return a flat metadata dict for storage in the FAISS docstore.
     Only metadata fields are included — the full text is stored separately.
     """
+    source_path = chunk.get("source_path", "")
+    page_number = chunk.get("page_number", 0)
+    chunk_index = chunk.get("chunk_index", 0)
     return {
         "book": chunk.get("book", "Unknown"),
         "author": chunk.get("author", "Unknown"),
         "chapter": chunk.get("chapter", ""),
         "section": chunk.get("section", ""),
-        "page_number": chunk.get("page_number", 0),
         "topic": chunk.get("topic", "General Physiotherapy"),
-        "source_path": chunk.get("source_path", ""),
+        "source_path": source_path,
+        "page_number": page_number,
+        "chunk_index": chunk_index,
+        "chunk_id": f"{source_path}#{page_number}#{chunk_index}",
     }

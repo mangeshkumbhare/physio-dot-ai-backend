@@ -27,6 +27,8 @@ def _build_initial_state(question: str) -> dict:
         "is_safe": True,
         "retrieved_chunks": [],
         "reranked_chunks": [],
+        "retrieval_status": "insufficient",
+        "retrieval_score": 0.0,
         "answer": "",
         "citations": [],
         "evidence": [],
@@ -46,7 +48,7 @@ async def query_endpoint(request: QueryRequest) -> PhysioResponse:
     initial_state = _build_initial_state(request.question)
 
     try:
-        final_state = physio_graph.invoke(initial_state)
+        final_state = await physio_graph.ainvoke(initial_state)
     except Exception as exc:
         logger.exception("Agent pipeline error.")
         raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc

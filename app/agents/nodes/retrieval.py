@@ -32,6 +32,6 @@ def retrieval_node(state: "PhysioAgentState") -> "PhysioAgentState":
         logger.info("Retrieval returned %d chunks.", len(chunks))
         return {**state, "retrieved_chunks": chunks}
 
-    except RuntimeError as exc:
+    except Exception as exc:
         logger.error("Retrieval failed: %s", exc)
         return {**state, "retrieved_chunks": [], "error": str(exc)}

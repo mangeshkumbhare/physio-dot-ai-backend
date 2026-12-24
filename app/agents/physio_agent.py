@@ -42,6 +42,8 @@ class PhysioAgentState(TypedDict, total=False):
 
     # Reranking
     reranked_chunks: List[dict]
+    retrieval_status: str
+    retrieval_score: float
 
     # LLM output
     answer: str

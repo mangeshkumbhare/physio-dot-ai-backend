@@ -44,42 +44,26 @@ def _count_tokens(text: str) -> int:
 
 
 def _split_into_token_chunks(text: str, heading: Optional[str]) -> List[str]:
-    """
-    Split a block of text into overlapping chunks within [_TARGET_MIN, _TARGET_MAX] tokens.
-    The heading (if any) is prepended to every chunk for context continuity.
-    """
+    """Split text by tokens with exact overlap and preserve heading context."""
     prefix = f"{heading}\n\n" if heading else ""
     prefix_tokens = _count_tokens(prefix)
-    available = _TARGET_MAX - prefix_tokens
+    body_tokens = _ENCODER.encode(text)
+    if not body_tokens:
+        return [prefix.strip()] if prefix.strip() else []
 
-    words = text.split()
+    available = max(100, _TARGET_MAX - prefix_tokens)
     chunks: List[str] = []
-    current_words: List[str] = []
-    current_tokens = 0
+    start = 0
 
-    for word in words:
-        word_tokens = _count_tokens(word + " ")
-        if current_tokens + word_tokens > available and current_tokens >= _TARGET_MIN:
-            chunk_text = prefix + " ".join(current_words)
-            chunks.append(chunk_text)
-            # Retain last _OVERLAP tokens worth of words as overlap
-            overlap_words: List[str] = []
-            overlap_tokens = 0
-            for w in reversed(current_words):
-                wt = _count_tokens(w + " ")
-                if overlap_tokens + wt > _OVERLAP:
-                    break
-                overlap_words.insert(0, w)
-                overlap_tokens += wt
-            current_words = overlap_words
-            current_tokens = overlap_tokens
+    while start < len(body_tokens):
+        end = min(start + available, len(body_tokens))
+        body = _ENCODER.decode(body_tokens[start:end]).strip()
+        if body:
+            chunks.append(f"{prefix}{body}".strip())
 
-        current_words.append(word)
-        current_tokens += word_tokens
-
-    if current_words:
-        chunk_text = prefix + " ".join(current_words)
-        chunks.append(chunk_text)
+        if end >= len(body_tokens):
+            break
+        start = max(start + 1, end - _OVERLAP)
 
     return chunks
 

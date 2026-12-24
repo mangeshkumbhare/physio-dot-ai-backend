@@ -12,6 +12,7 @@ The BM25 index is built lazily from the FAISS docstore on first call.
 from __future__ import annotations
 
 import logging
+import re
 from typing import List
 
 from rank_bm25 import BM25Okapi
@@ -23,6 +24,48 @@ from config.settings import settings
 logger = logging.getLogger(__name__)
 
 _RRF_K = 60  # standard RRF constant
+
+_ALIASES = {
+    "acl": ("anterior", "cruciate", "ligament"),
+    "pcl": ("posterior", "cruciate", "ligament"),
+    "mcl": ("medial", "collateral", "ligament"),
+    "lcl": ("lateral", "collateral", "ligament"),
+    "pfps": ("patellofemoral", "pain", "syndrome"),
+    "rom": ("range", "of", "motion"),
+    "ami": ("arthrogenic", "muscle", "inhibition"),
+}
+
+_STOPWORDS = {
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "by",
+    "for",
+    "from",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "with",
+}
+
+
+def _tokenise(text: str) -> List[str]:
+    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    expanded: List[str] = []
+    for token in tokens:
+        if token in _STOPWORDS:
+            continue
+        expanded.append(token)
+        expanded.extend(_ALIASES.get(token, ()))
+    return expanded
 
 # ── BM25 index (lazy singleton) ──────────────────────────────────────────────
 _bm25: BM25Okapi | None = None
@@ -52,7 +95,7 @@ def _get_bm25() -> tuple[BM25Okapi, List[dict]]:
         if not all_docs:
             raise RuntimeError("No documents in the vector store. Run ingest_pdfs.py first.")
 
-        tokenised_corpus = [doc["text"].lower().split() for doc in all_docs]
+        tokenised_corpus = [_tokenise(doc["text"]) for doc in all_docs]
         _bm25 = BM25Okapi(tokenised_corpus)
         _bm25_docs = all_docs
         _bm25_doc_count = store.document_count
@@ -64,7 +107,7 @@ def _get_bm25() -> tuple[BM25Okapi, List[dict]]:
 def _bm25_search(query: str, top_k: int) -> List[dict]:
     """Return top-k BM25 results as {text, score, metadata} dicts."""
     bm25, docs = _get_bm25()
-    tokenised_query = query.lower().split()
+    tokenised_query = _tokenise(query)
     scores = bm25.get_scores(tokenised_query)
 
     # Pair each doc with its BM25 score and sort descending
@@ -77,6 +120,7 @@ def _bm25_search(query: str, top_k: int) -> List[dict]:
                 "text": doc["text"],
                 "score": float(score),
                 "metadata": doc.get("metadata", {}),
+                "chunk_id": doc.get("chunk_id"),
                 "_bm25_rank": rank,
             }
         )
@@ -100,17 +144,17 @@ def hybrid_search(query: str, top_k: int | None = None) -> List[dict]:
     dense_results = semantic_search(query, top_k=k)
     sparse_results = _bm25_search(query, top_k=k)
 
-    # Build RRF score map keyed by chunk text (use text as unique identity proxy)
+    # Build RRF score map by stable FAISS chunk id when available.
     rrf_scores: dict[str, float] = {}
     result_map: dict[str, dict] = {}
 
     for rank, result in enumerate(dense_results):
-        key = result["text"]
+        key = str(result.get("chunk_id", result["text"]))
         rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (_RRF_K + rank + 1)
         result_map[key] = result
 
     for rank, result in enumerate(sparse_results):
-        key = result["text"]
+        key = str(result.get("chunk_id", result["text"]))
         rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (_RRF_K + rank + 1)
         if key not in result_map:
             result_map[key] = result

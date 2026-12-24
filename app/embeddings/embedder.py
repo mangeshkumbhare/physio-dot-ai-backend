@@ -18,12 +18,21 @@ from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# Azure OpenAI client (initialised once at module level)
-_client = AzureOpenAI(
-    azure_endpoint=settings.azure_endpoint,
-    api_key=settings.api_key,
-    api_version=settings.api_version,
-)
+# Lazy Azure OpenAI client.
+_client: AzureOpenAI | None = None
+
+
+def _get_client() -> AzureOpenAI:
+    global _client
+    if _client is None:
+        if not settings.azure_endpoint or not settings.api_key:
+            raise RuntimeError("Azure OpenAI embedding credentials are not configured.")
+        _client = AzureOpenAI(
+            azure_endpoint=settings.azure_endpoint,
+            api_key=settings.api_key,
+            api_version=settings.api_version,
+        )
+    return _client
 
 # Maximum texts per API call (Azure OAI limit is 2048 for batch embedding)
 _BATCH_SIZE = 512
@@ -32,7 +41,7 @@ _BATCH_SIZE = 512
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
 def _embed_batch(texts: List[str]) -> List[List[float]]:
     """Call the Azure OpenAI embedding API for a single batch of texts."""
-    response = _client.embeddings.create(
+    response = _get_client().embeddings.create(
         model=settings.embedding_deployment,
         input=texts,
     )
