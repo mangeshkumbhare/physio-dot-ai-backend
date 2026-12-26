@@ -20,7 +20,7 @@ from typing import List, Optional
 
 import tiktoken
 
-# Tokeniser matching Azure OAI cl100k_base models (GPT-4, text-embedding-3-*)
+# Tokeniser used to estimate chunk sizes across common LLMs.
 _ENCODER = tiktoken.get_encoding("cl100k_base")
 
 # Heading patterns ordered from most specific to least specific

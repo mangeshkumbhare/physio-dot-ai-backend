@@ -9,7 +9,7 @@ python-multipart>=0.0.9
 pydantic-settings>=2.0.0
 
 # ── LLM / Embeddings ───────────────────────────────────────────────────────
-openai>=1.40.0                 # Azure OpenAI client
+openai>=1.40.0                 # OpenRouter OpenAI-compatible client
 langgraph>=0.2.28
 
 # ── PDF processing ─────────────────────────────────────────────────────────
