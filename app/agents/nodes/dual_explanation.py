@@ -17,21 +17,15 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
-from openai import AzureOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.llm_client import get_llm_client
 from config.settings import settings
 
 if TYPE_CHECKING:
     from app.agents.physio_agent import PhysioAgentState
 
 logger = logging.getLogger(__name__)
-
-_client = AzureOpenAI(
-    azure_endpoint=settings.azure_endpoint,
-    api_key=settings.api_key,
-    api_version=settings.api_version,
-)
 
 _DUAL_EXPLANATION_PROMPT = """
 You are a clinical communication specialist. Given a structured clinical answer composed of sections A through G, produce a JSON object with dual explanations.
@@ -61,15 +55,15 @@ Respond ONLY with valid JSON:
 @retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=5))
 def _call_llm(answer: str) -> dict:
     """Generate dual explanations from the structured answer."""
-    response = _client.chat.completions.create(
-        model=settings.azure_deployment,
+    response = get_llm_client().chat.completions.create(
+        model=settings.openrouter_model,
         messages=[
             {"role": "system", "content": _DUAL_EXPLANATION_PROMPT.strip()},
             {"role": "user", "content": f"STRUCTURED CLINICAL ANSWER:\n\n{answer}"},
         ],
         response_format={"type": "json_object"},
         temperature=0.1,
-        max_completion_tokens=2000,
+        max_tokens=2000,
     )
     return json.loads(response.choices[0].message.content)
 

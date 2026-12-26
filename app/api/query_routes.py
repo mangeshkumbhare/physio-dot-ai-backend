@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from app.agents.physio_agent import physio_graph
 from app.models.request import QueryRequest
 from app.models.response import Citation, EvidenceChunk, PhysioResponse
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,12 @@ def _build_initial_state(question: str) -> dict:
 )
 async def query_endpoint(request: QueryRequest) -> PhysioResponse:
     """Run the PhysioDotAI agent and return a structured response."""
+    if not settings.openrouter_api_key.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="OpenRouter API key not configured. Set OPENROUTER_API_KEY in the project .env file.",
+        )
+
     logger.info("Received query: %.120s", request.question)
 
     initial_state = _build_initial_state(request.question)

@@ -1,9 +1,4 @@
-"""
-app/embeddings/embedder.py
-
-Azure OpenAI embedding wrapper with batching and retry logic.
-Produces normalised vectors suitable for cosine similarity via FAISS IndexFlatIP.
-"""
+"""Local sentence-transformer embeddings normalised for FAISS cosine search."""
 
 from __future__ import annotations
 
@@ -11,41 +6,23 @@ import logging
 from typing import List
 
 import numpy as np
-from openai import AzureOpenAI
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# Lazy Azure OpenAI client.
-_client: AzureOpenAI | None = None
+_model = None
 
 
-def _get_client() -> AzureOpenAI:
-    global _client
-    if _client is None:
-        if not settings.azure_endpoint or not settings.api_key:
-            raise RuntimeError("Azure OpenAI embedding credentials are not configured.")
-        _client = AzureOpenAI(
-            azure_endpoint=settings.azure_endpoint,
-            api_key=settings.api_key,
-            api_version=settings.api_version,
-        )
-    return _client
+def _get_model():
+    """Load the local embedding model once, on first use."""
+    global _model
+    if _model is None:
+        from sentence_transformers import SentenceTransformer
 
-# Maximum texts per API call (Azure OAI limit is 2048 for batch embedding)
-_BATCH_SIZE = 512
-
-
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
-def _embed_batch(texts: List[str]) -> List[List[float]]:
-    """Call the Azure OpenAI embedding API for a single batch of texts."""
-    response = _get_client().embeddings.create(
-        model=settings.embedding_deployment,
-        input=texts,
-    )
-    return [item.embedding for item in response.data]
+        logger.info("Loading local embedding model: %s", settings.embedding_model)
+        _model = SentenceTransformer(settings.embedding_model)
+    return _model
 
 
 def embed_texts(texts: List[str]) -> np.ndarray:
@@ -58,21 +35,14 @@ def embed_texts(texts: List[str]) -> np.ndarray:
     if not texts:
         raise ValueError("embed_texts received an empty list.")
 
-    all_embeddings: List[List[float]] = []
-
-    for i in range(0, len(texts), _BATCH_SIZE):
-        batch = texts[i : i + _BATCH_SIZE]
-        logger.debug("Embedding batch %d–%d of %d texts.", i, i + len(batch), len(texts))
-        all_embeddings.extend(_embed_batch(batch))
-
-    vectors = np.array(all_embeddings, dtype=np.float32)
-
-    # L2-normalise each vector so dot product == cosine similarity
-    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-    norms = np.where(norms == 0, 1e-10, norms)  # avoid division by zero
-    vectors = vectors / norms
-
-    return vectors
+    vectors = _get_model().encode(
+        texts,
+        batch_size=64,
+        convert_to_numpy=True,
+        normalize_embeddings=True,
+        show_progress_bar=False,
+    )
+    return np.asarray(vectors, dtype=np.float32)
 
 
 def embed_query(query: str) -> np.ndarray:

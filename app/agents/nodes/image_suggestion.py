@@ -17,21 +17,15 @@ import json
 import logging
 from typing import TYPE_CHECKING, List
 
-from openai import AzureOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.llm_client import get_llm_client
 from config.settings import settings
 
 if TYPE_CHECKING:
     from app.agents.physio_agent import PhysioAgentState
 
 logger = logging.getLogger(__name__)
-
-_client = AzureOpenAI(
-    azure_endpoint=settings.azure_endpoint,
-    api_key=settings.api_key,
-    api_version=settings.api_version,
-)
 
 _IMAGE_SUGGESTION_PROMPT = """
 You are a physiotherapy visual reference assistant. Given a clinical query and answer,
@@ -62,15 +56,15 @@ def _call_llm(query: str, answer: str) -> dict:
     """Generate image suggestions from the query and answer."""
     user_content = f"CLINICAL QUERY:\n{query}\n\nCLINICAL ANSWER SUMMARY:\n{answer[:1500]}"
 
-    response = _client.chat.completions.create(
-        model=settings.azure_deployment,
+    response = get_llm_client().chat.completions.create(
+        model=settings.openrouter_model,
         messages=[
             {"role": "system", "content": _IMAGE_SUGGESTION_PROMPT.strip()},
             {"role": "user", "content": user_content},
         ],
         response_format={"type": "json_object"},
         temperature=0.2,
-        max_completion_tokens=600,
+        max_tokens=600,
     )
     return json.loads(response.choices[0].message.content)
 

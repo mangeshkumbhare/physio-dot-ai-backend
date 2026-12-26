@@ -21,7 +21,7 @@ Hybrid Retrieval       -- FAISS semantic + normalized BM25 keyword -> RRF fusion
     |
 Reranking Node         -- BGE cross-encoder + relevance threshold
     |
-Reasoning Node         -- GPT generates a source-marker-grounded 4-section answer
+Reasoning Node         -- DeepSeek V4 Flash generates a source-marker-grounded 4-section answer
     |
 Citation Node          -- Filters to used sources and formats references
     |
@@ -60,7 +60,7 @@ Physio_dot_AI/
 │   ├── vectorstore/
 │   │   └── faiss_store.py         # FAISS IndexFlatIP + JSON docstore
 │   ├── embeddings/
-│   │   └── embedder.py            # Azure OpenAI text-embedding-3-large
+│   │   └── embedder.py            # Local sentence-transformer embeddings
 │   ├── models/
 │   │   ├── request.py             # QueryRequest
 │   │   └── response.py            # PhysioResponse with dual explanations
@@ -69,7 +69,7 @@ Physio_dot_AI/
 ├── config/
 │   └── settings.py                # Pydantic BaseSettings from .env
 ├── data/
-│   ├── raw_pdfs/                  # Drop PDF textbooks here
+│   ├── raw_pdfs/                  # Legacy path; default PDF source is ../knowledge_base/
 │   ├── processed_chunks/          # Optional: exported chunk JSON
 │   └── faiss_index/               # FAISS index + docstore (auto-created)
 ├── evaluation/
@@ -101,7 +101,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-> **Note:** `torch` and `sentence-transformers` (for the BGE reranker) will download ~1.3 GB on first use. For lighter hardware, change `RERANKER_MODEL=BAAI/bge-reranker-base` in your `.env`.
+> **Note:** `torch` and `sentence-transformers` are used for local embeddings and reranking; model weights download on first use.
 
 ### 3. Configure environment variables
 
@@ -109,25 +109,24 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and fill in your Azure OpenAI credentials:
+Edit `.env` and add your OpenRouter API key:
 
 ```env
-AZURE_OPENAI_ENDPOINT=https://YOUR_RESOURCE.openai.azure.com/
-AZURE_OPENAI_API_KEY=your-api-key-here
-AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o
-AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-large
+OPENROUTER_API_KEY=
 ```
+
+Chat completions use OpenRouter's `deepseek/deepseek-v4-flash` model. Embeddings and reranking run locally.
 
 ---
 
 ## Ingest PDFs
 
-1. Place your physiotherapy PDF textbooks in `data/raw_pdfs/`.
+1. Place physiotherapy PDF textbooks in `../knowledge_base/` (the sibling `PhysioAI/knowledge_base/` folder is used by default).
 
 2. *(Optional)* Create a sidecar `.json` file for each PDF with the same filename stem to provide metadata:
 
    ```json
-   // data/raw_pdfs/magee_orthopaedic.json
+   // knowledge_base/magee_orthopaedic.json
    {
      "book_title": "Orthopaedic Physical Assessment",
      "author": "David J. Magee"
@@ -137,12 +136,12 @@ AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-large
 3. Run the ingestion script:
 
    ```bash
-   python scripts/ingest_pdfs.py
+   python -m scripts.ingest_pdfs
    ```
 
    For a single PDF:
    ```bash
-   python scripts/ingest_pdfs.py --pdf data/raw_pdfs/mybook.pdf --book-title "Book Name" --author "Author Name"
+   python -m scripts.ingest_pdfs --pdf ../knowledge_base/mybook.pdf --book-title "Book Name" --author "Author Name"
    ```
 
 The FAISS index and docstore are saved to `data/faiss_index/`.

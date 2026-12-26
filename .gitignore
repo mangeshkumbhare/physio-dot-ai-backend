@@ -1,8 +1,10 @@
 venv/
+.venv/
 __pycache__/
 *.pyc
 .env
 Physio_dot_AI_App/
 node_modules/
+ai_tool_frontend/dist/
 knowledge_base/
 data/faiss_index/

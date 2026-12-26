@@ -26,16 +26,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # ── Azure OpenAI ────────────────────────────────────────────────────────
-    # Field names match .env variable names exactly (case-insensitive)
-    azure_endpoint: str = ""              # env: AZURE_ENDPOINT
-    api_key: str = ""                     # env: API_KEY
-    api_version: str = "2024-12-01-preview"  # env: API_VERSION
-    azure_deployment: str = "gpt-5.2"    # env: AZURE_DEPLOYMENT (chat model)
-    embedding_deployment: str = "text-embedding-3-small"  # env: EMBEDDING_DEPLOYMENT
+    # ── OpenRouter chat ─────────────────────────────────────────────────────
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_model: str = "deepseek/deepseek-v4-flash"
+
+    # ── Local embeddings ────────────────────────────────────────────────────
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
     # ── Reranker ────────────────────────────────────────────────────────────
-    reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
     # ── Priority source (Feedback Learning Node) ───────────────────────────
     # The "Fine tuned by Dr. Sharvari Kumbhare" PDF has highest retrieval
@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     faiss_index_path: Path = PROJECT_ROOT / "data" / "faiss_index" / "index.faiss"
     docstore_path: Path = PROJECT_ROOT / "data" / "faiss_index" / "docstore.json"
     manifest_path: Path = PROJECT_ROOT / "data" / "faiss_index" / "manifest.json"
-    knowledge_base_dir: Path = PROJECT_ROOT / "knowledge_base"
+    knowledge_base_dir: Path = PROJECT_ROOT.parent / "knowledge_base"
     processed_chunks_dir: Path = PROJECT_ROOT / "data" / "processed_chunks"
 
     # ── API ─────────────────────────────────────────────────────────────────

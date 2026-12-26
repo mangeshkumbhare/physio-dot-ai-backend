@@ -16,31 +16,15 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openai import AzureOpenAI
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.llm_client import get_llm_client
 from config.settings import settings
 
 if TYPE_CHECKING:
     from app.agents.physio_agent import PhysioAgentState
 
 logger = logging.getLogger(__name__)
-
-# Lazy Azure OpenAI client.
-_client: AzureOpenAI | None = None
-
-
-def _get_client() -> AzureOpenAI:
-    global _client
-    if _client is None:
-        if not settings.azure_endpoint or not settings.api_key:
-            raise RuntimeError("Azure OpenAI chat credentials are not configured.")
-        _client = AzureOpenAI(
-            azure_endpoint=settings.azure_endpoint,
-            api_key=settings.api_key,
-            api_version=settings.api_version,
-        )
-    return _client
 
 # Load the system prompt once at module import
 _SYSTEM_PROMPT_PATH = Path(__file__).resolve().parents[3] / "app" / "prompts" / "system_prompt.txt"
@@ -71,7 +55,7 @@ def _call_llm(
     *,
     repair: bool = False,
 ) -> str:
-    """Call the Azure OpenAI chat completion API with structured clinical reasoning."""
+    """Call OpenRouter with structured clinical reasoning."""
     user_message = (
         f"RETRIEVED CONTEXT:\n\n{context}\n\n"
         f"QUESTION: {question}\n\n"
@@ -93,14 +77,14 @@ def _call_llm(
             "and include at least one valid [Source N] marker."
         )
 
-    response = _get_client().chat.completions.create(
-        model=settings.azure_deployment,
+    response = get_llm_client().chat.completions.create(
+        model=settings.openrouter_model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
         temperature=0.1,
-        max_completion_tokens=8000,
+        max_tokens=8000,
     )
     return (response.choices[0].message.content or "").strip()
 
